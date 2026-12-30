@@ -1,0 +1,384 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection schoolSettings (ID: {ownerId}) ->
+//    fields: ownerId (string 1..128, immutable, == ownerId), schoolName (string 1..120),
+//    schoolSubtitle (string <= 120), npsn (string <= 32), address (string <= 240),
+//    phone (string <= 32), academicYear (string 1..32), principalName (string <= 100),
+//    treasurerName (string <= 100), logoDataUrl (string <= 250000, empty or base64 data:image),
+//    autoIssueEnabled (bool), issueDay (int 1..28), dueDay (int 1..28),
+//    reminderDaysBefore (int 1..14), skippedMonthsCsv (string <= 300),
+//    qrisEnabled (bool), qrisMerchantName (string <= 80), vaEnabled (bool),
+//    vaBankName (string <= 60), vaPrefix (string <= 24), transferEnabled (bool),
+//    bankName (string <= 60), bankAccountNumber (string <= 40),
+//    bankAccountHolder (string <= 100), cashEnabled (bool), cashOfficeHours (string <= 80),
+//    seeded (bool, immutable), createdAt (string 1..40, immutable), updatedAt (string 1..40).
+// 2. Collection students (ID: {ownerId}_{suffix}, max 180) ->
+//    fields: ownerId (string 1..128, immutable), nis (string 1..24), name (string 1..100),
+//    grade (int 1..6), className (string 1..16), parentName (string 1..100),
+//    parentPhone (string 1..24), status ('active'|'inactive'),
+//    monthlySppOverride (int 0..100000000), createdAt (string, immutable), updatedAt (string).
+// 3. Collection feeTypes (ID: {ownerId}_{suffix}, max 180) ->
+//    fields: ownerId (string 1..128, immutable), name (string 1..100),
+//    category ('spp'|'kegiatan'|'buku'|'seragam'|'lainnya'), amount (int 1..100000000),
+//    isRecurring (bool), allowInstallment (bool), maxInstallments (int 1..12),
+//    targetGrade ('all'|'1'..'6'), active (bool), description (string <= 240),
+//    createdAt (string, immutable), updatedAt (string).
+// 4. Collection bills (ID: {ownerId}_{suffix}, max 180) ->
+//    fields: ownerId (string 1..128, immutable), billNumber (string 1..40, immutable),
+//    studentId (string 1..180, immutable, FK -> students), studentName (string 1..100),
+//    studentNis (string 1..24), className (string 1..16), grade (int 1..6),
+//    parentName (string 1..100), parentPhone (string 1..24),
+//    feeTypeId (string 1..180, immutable, FK -> feeTypes), feeName (string 1..100),
+//    category ('spp'|'kegiatan'|'buku'|'seragam'|'lainnya'),
+//    periodMonth (YYYY-MM calendar validated), dueDate (YYYY-MM-DD calendar validated),
+//    amount (int 1..100000000), paidAmount (int 0..amount), allowInstallment (bool),
+//    installmentCount (int 1..12; 1 if !allowInstallment), installmentPaid (int 0..installmentCount),
+//    status ('unpaid'|'partial'|'pending_verification'|'paid', consistent with paidAmount),
+//    lastReminderAt (string <= 40), createdAt (string, immutable), updatedAt (string).
+// 5. Collection payments (ID: {ownerId}_{suffix}, max 180) ->
+//    fields: ownerId (string 1..128, immutable), receiptNumber (string 1..40, immutable),
+//    billId (string 1..180, immutable, FK -> bills), billNumber (string 1..40, immutable),
+//    studentId (string 1..180, immutable), studentName (string 1..100),
+//    className (string 1..16), feeName (string 1..100), periodMonth (YYYY-MM),
+//    amount (int 1..100000000, immutable), method ('qris'|'va'|'transfer'|'tunai', immutable),
+//    status ('verified'|'pending'|'rejected'; only 'verified'|'pending' on create),
+//    channelDetail (string 1..120), referenceCode (string <= 64), note (string <= 240),
+//    paidAt (string 1..40, immutable), verifiedBy (string <= 100),
+//    createdAt (string, immutable), updatedAt (string).
+//
+// Access Matrix (single-tenant per authenticated school administrator / ownerId):
+// - schoolSettings/{ownerId}: get -> owner (handles non-existent first-read); list -> deny;
+//     create -> owner (ownerId == auth.uid, valid schema);
+//     update -> owner (ownerId, createdAt, seeded immutable, valid schema);
+//     delete -> owner.
+// - students/{studentId}: get, list, delete -> owner (resource.data.ownerId == auth.uid);
+//     create -> owner (doc ID prefixed by auth.uid + '_', ownerId == auth.uid, valid schema);
+//     update -> owner (ownerId, createdAt immutable, valid schema).
+// - feeTypes/{feeTypeId}: get, list, delete -> owner (resource.data.ownerId == auth.uid);
+//     create -> owner (doc ID prefixed by auth.uid + '_', ownerId == auth.uid, valid schema);
+//     update -> owner (ownerId, createdAt immutable, valid schema).
+// - bills/{billId}: get, list -> owner (resource.data.ownerId == auth.uid);
+//     create -> owner (doc ID prefixed by auth.uid + '_', ownerId == auth.uid, valid schema,
+//       studentId and feeTypeId owned by caller via existsAfter/getAfter);
+//     update -> owner (only paidAmount, installmentPaid, status, lastReminderAt, updatedAt mutable, valid schema);
+//     delete -> owner only when unpaid with paidAmount == 0 (never orphan paid receipts).
+// - payments/{paymentId}: get, list -> owner (resource.data.ownerId == auth.uid);
+//     create -> owner (doc ID prefixed by auth.uid + '_', ownerId == auth.uid, status in ['verified','pending'],
+//       valid schema, billId owned by caller and matches studentId & billNumber);
+//     update -> owner (only pending -> verified|rejected; only status, verifiedBy, note, updatedAt mutable);
+//     delete -> deny (preserve financial receipt audit trail).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isResourceOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isOwnedDocId(docId) {
+      return docId.size() > request.auth.uid.size() + 1
+        && docId.size() <= 180
+        && docId[0 : request.auth.uid.size() + 1] == request.auth.uid + '_';
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidYearMonth(val) {
+      return val is string
+        && val.size() == 7
+        && val.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidIsoDate(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isValidCategory(val) {
+      return val in ['spp', 'kegiatan', 'buku', 'seragam', 'lainnya'];
+    }
+
+    function isValidLogoDataUrl(val) {
+      return val is string
+        && val.size() <= 250000
+        && (val == '' || val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidSchoolSettings(data) {
+      let allowed = [
+        'ownerId', 'schoolName', 'schoolSubtitle', 'npsn', 'address', 'phone',
+        'academicYear', 'principalName', 'treasurerName', 'logoDataUrl',
+        'autoIssueEnabled', 'issueDay', 'dueDay', 'reminderDaysBefore',
+        'skippedMonthsCsv', 'qrisEnabled', 'qrisMerchantName', 'vaEnabled',
+        'vaBankName', 'vaPrefix', 'transferEnabled', 'bankName',
+        'bankAccountNumber', 'bankAccountHolder', 'cashEnabled',
+        'cashOfficeHours', 'seeded', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed)
+        && data.keys().hasOnly(allowed)
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.schoolName, 120)
+        && isBoundedString(data.schoolSubtitle, 120)
+        && isBoundedString(data.npsn, 32)
+        && isBoundedString(data.address, 240)
+        && isBoundedString(data.phone, 32)
+        && isNonEmptyString(data.academicYear, 32)
+        && isBoundedString(data.principalName, 100)
+        && isBoundedString(data.treasurerName, 100)
+        && isValidLogoDataUrl(data.logoDataUrl)
+        && data.autoIssueEnabled is bool
+        && data.issueDay is int && data.issueDay >= 1 && data.issueDay <= 28
+        && data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 28
+        && data.reminderDaysBefore is int && data.reminderDaysBefore >= 1 && data.reminderDaysBefore <= 14
+        && isBoundedString(data.skippedMonthsCsv, 300)
+        && data.qrisEnabled is bool
+        && isBoundedString(data.qrisMerchantName, 80)
+        && data.vaEnabled is bool
+        && isBoundedString(data.vaBankName, 60)
+        && isBoundedString(data.vaPrefix, 24)
+        && data.transferEnabled is bool
+        && isBoundedString(data.bankName, 60)
+        && isBoundedString(data.bankAccountNumber, 40)
+        && isBoundedString(data.bankAccountHolder, 100)
+        && data.cashEnabled is bool
+        && isBoundedString(data.cashOfficeHours, 80)
+        && data.seeded is bool
+        && isNonEmptyString(data.createdAt, 40)
+        && isNonEmptyString(data.updatedAt, 40);
+    }
+
+    function isValidStudent(data) {
+      let allowed = [
+        'ownerId', 'nis', 'name', 'grade', 'className', 'parentName',
+        'parentPhone', 'status', 'monthlySppOverride', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed)
+        && data.keys().hasOnly(allowed)
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.nis, 24)
+        && isNonEmptyString(data.name, 100)
+        && data.grade is int && data.grade >= 1 && data.grade <= 6
+        && isNonEmptyString(data.className, 16)
+        && isNonEmptyString(data.parentName, 100)
+        && isNonEmptyString(data.parentPhone, 24)
+        && data.status in ['active', 'inactive']
+        && data.monthlySppOverride is int
+        && data.monthlySppOverride >= 0
+        && data.monthlySppOverride <= 100000000
+        && isNonEmptyString(data.createdAt, 40)
+        && isNonEmptyString(data.updatedAt, 40);
+    }
+
+    function isValidFeeType(data) {
+      let allowed = [
+        'ownerId', 'name', 'category', 'amount', 'isRecurring',
+        'allowInstallment', 'maxInstallments', 'targetGrade', 'active',
+        'description', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed)
+        && data.keys().hasOnly(allowed)
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 100)
+        && isValidCategory(data.category)
+        && data.amount is int && data.amount > 0 && data.amount <= 100000000
+        && data.isRecurring is bool
+        && data.allowInstallment is bool
+        && data.maxInstallments is int && data.maxInstallments >= 1 && data.maxInstallments <= 12
+        && data.targetGrade in ['all', '1', '2', '3', '4', '5', '6']
+        && data.active is bool
+        && isBoundedString(data.description, 240)
+        && isNonEmptyString(data.createdAt, 40)
+        && isNonEmptyString(data.updatedAt, 40);
+    }
+
+    function isValidBill(data) {
+      let allowed = [
+        'ownerId', 'billNumber', 'studentId', 'studentName', 'studentNis',
+        'className', 'grade', 'parentName', 'parentPhone', 'feeTypeId',
+        'feeName', 'category', 'periodMonth', 'dueDate', 'amount', 'paidAmount',
+        'allowInstallment', 'installmentCount', 'installmentPaid', 'status',
+        'lastReminderAt', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed)
+        && data.keys().hasOnly(allowed)
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.billNumber, 40)
+        && isNonEmptyString(data.studentId, 180)
+        && isNonEmptyString(data.studentName, 100)
+        && isNonEmptyString(data.studentNis, 24)
+        && isNonEmptyString(data.className, 16)
+        && data.grade is int && data.grade >= 1 && data.grade <= 6
+        && isNonEmptyString(data.parentName, 100)
+        && isNonEmptyString(data.parentPhone, 24)
+        && isNonEmptyString(data.feeTypeId, 180)
+        && isNonEmptyString(data.feeName, 100)
+        && isValidCategory(data.category)
+        && isValidYearMonth(data.periodMonth)
+        && isValidIsoDate(data.dueDate)
+        && data.amount is int && data.amount > 0 && data.amount <= 100000000
+        && data.paidAmount is int && data.paidAmount >= 0 && data.paidAmount <= data.amount
+        && data.allowInstallment is bool
+        && data.installmentCount is int && data.installmentCount >= 1 && data.installmentCount <= 12
+        && (data.allowInstallment || data.installmentCount == 1)
+        && data.installmentPaid is int && data.installmentPaid >= 0 && data.installmentPaid <= data.installmentCount
+        && data.status in ['unpaid', 'partial', 'pending_verification', 'paid']
+        && (
+          (data.status == 'paid' && data.paidAmount == data.amount)
+          || (data.status == 'unpaid' && data.paidAmount == 0)
+          || (data.status == 'partial' && data.paidAmount > 0 && data.paidAmount < data.amount)
+          || (data.status == 'pending_verification' && data.paidAmount < data.amount)
+        )
+        && isBoundedString(data.lastReminderAt, 40)
+        && isNonEmptyString(data.createdAt, 40)
+        && isNonEmptyString(data.updatedAt, 40);
+    }
+
+    function isValidPayment(data) {
+      let allowed = [
+        'ownerId', 'receiptNumber', 'billId', 'billNumber', 'studentId',
+        'studentName', 'className', 'feeName', 'periodMonth', 'amount',
+        'method', 'status', 'channelDetail', 'referenceCode', 'note',
+        'paidAt', 'verifiedBy', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed)
+        && data.keys().hasOnly(allowed)
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.receiptNumber, 40)
+        && isNonEmptyString(data.billId, 180)
+        && isNonEmptyString(data.billNumber, 40)
+        && isNonEmptyString(data.studentId, 180)
+        && isNonEmptyString(data.studentName, 100)
+        && isNonEmptyString(data.className, 16)
+        && isNonEmptyString(data.feeName, 100)
+        && isValidYearMonth(data.periodMonth)
+        && data.amount is int && data.amount > 0 && data.amount <= 100000000
+        && data.method in ['qris', 'va', 'transfer', 'tunai']
+        && data.status in ['verified', 'pending', 'rejected']
+        && isNonEmptyString(data.channelDetail, 120)
+        && isBoundedString(data.referenceCode, 64)
+        && isBoundedString(data.note, 240)
+        && isNonEmptyString(data.paidAt, 40)
+        && isBoundedString(data.verifiedBy, 100)
+        && isNonEmptyString(data.createdAt, 40)
+        && isNonEmptyString(data.updatedAt, 40);
+    }
+
+    function studentBelongsToCallerAfter(studentId) {
+      return existsAfter(/databases/$(database)/documents/students/$(studentId))
+        && getAfter(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid;
+    }
+
+    function feeTypeBelongsToCallerAfter(feeTypeId) {
+      return existsAfter(/databases/$(database)/documents/feeTypes/$(feeTypeId))
+        && getAfter(/databases/$(database)/documents/feeTypes/$(feeTypeId)).data.ownerId == request.auth.uid;
+    }
+
+    function billExistsAfter(billId) {
+      return existsAfter(/databases/$(database)/documents/bills/$(billId));
+    }
+
+    function billMatchesCallerAfter(data) {
+      let bill = getAfter(/databases/$(database)/documents/bills/$(data.billId)).data;
+      return bill.ownerId == request.auth.uid
+        && bill.studentId == data.studentId
+        && bill.billNumber == data.billNumber;
+    }
+
+    match /schoolSettings/{ownerId} {
+      allow get: if isOwner(ownerId) && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow list: if false;
+      allow create: if isOwner(ownerId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidSchoolSettings(request.resource.data);
+      allow update: if isOwner(ownerId)
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt', 'seeded'])
+        && isValidSchoolSettings(request.resource.data);
+      allow delete: if isOwner(ownerId) && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /students/{studentId} {
+      allow get, list: if isResourceOwner();
+      allow create: if isAuthenticated()
+        && isOwnedDocId(studentId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidStudent(request.resource.data);
+      allow update: if isResourceOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidStudent(request.resource.data);
+      allow delete: if isResourceOwner();
+    }
+
+    match /feeTypes/{feeTypeId} {
+      allow get, list: if isResourceOwner();
+      allow create: if isAuthenticated()
+        && isOwnedDocId(feeTypeId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidFeeType(request.resource.data);
+      allow update: if isResourceOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidFeeType(request.resource.data);
+      allow delete: if isResourceOwner();
+    }
+
+    match /bills/{billId} {
+      allow get, list: if isResourceOwner();
+      allow create: if isAuthenticated()
+        && isOwnedDocId(billId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidBill(request.resource.data)
+        && studentBelongsToCallerAfter(request.resource.data.studentId)
+        && feeTypeBelongsToCallerAfter(request.resource.data.feeTypeId);
+      allow update: if isResourceOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'paidAmount', 'installmentPaid', 'status', 'lastReminderAt', 'updatedAt'
+        ])
+        && isValidBill(request.resource.data);
+      allow delete: if isResourceOwner()
+        && resource.data.paidAmount == 0
+        && resource.data.status == 'unpaid';
+    }
+
+    match /payments/{paymentId} {
+      allow get, list: if isResourceOwner();
+      allow create: if isAuthenticated()
+        && isOwnedDocId(paymentId)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.status in ['verified', 'pending']
+        && isValidPayment(request.resource.data)
+        && billExistsAfter(request.resource.data.billId)
+        && billMatchesCallerAfter(request.resource.data);
+      allow update: if isResourceOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'verifiedBy', 'note', 'updatedAt'
+        ])
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['verified', 'rejected']
+        && isValidPayment(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
