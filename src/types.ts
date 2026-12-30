@@ -4,7 +4,7 @@ export type PaymentMethod = 'qris' | 'va' | 'transfer' | 'tunai';
 export type PaymentStatus = 'verified' | 'pending' | 'rejected';
 export type StudentStatus = 'active' | 'inactive';
 
-export type MainNavView = 'billing' | 'students' | 'parent_portal' | 'principal';
+export type MainNavView = 'billing' | 'cash_payment' | 'students' | 'parent_portal' | 'principal';
 export type BillingSubTab = 'tagihan' | 'pembayaran' | 'tunggakan' | 'jenis_tarif' | 'aturan_bayar' | 'laporan';
 
 export interface SchoolSettings {

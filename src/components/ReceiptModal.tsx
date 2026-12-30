@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { CheckCircle2, Clock, Copy, Printer, X } from 'lucide-react';
 import type { Payment, SchoolSettings } from '../types';
 import {
@@ -12,6 +12,7 @@ import { SchoolLogo } from './SchoolLogo';
 interface ReceiptModalProps {
   payment: Payment;
   settings: SchoolSettings;
+  autoPrint?: boolean;
   onClose: () => void;
   onCopySuccess: (message: string) => void;
 }
@@ -19,10 +20,21 @@ interface ReceiptModalProps {
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   payment,
   settings,
+  autoPrint = false,
   onClose,
   onCopySuccess,
 }) => {
   const isVerified = payment.status === 'verified';
+  const printedRef = useRef(false);
+
+  useEffect(() => {
+    if (!autoPrint || printedRef.current) return;
+    printedRef.current = true;
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [autoPrint, payment.id]);
 
   const handleCopySummary = async () => {
     const lines = [
@@ -53,7 +65,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="receipt-modal-title">
       <div className="modal-card modal-receipt">
         <div className="modal-header no-print">
-          <h2 id="receipt-modal-title">Kuitansi Pembayaran Otomatis</h2>
+          <div>
+            <h2 id="receipt-modal-title">Kuitansi Pembayaran Resmi</h2>
+            {autoPrint && (
+              <p className="modal-sub">
+                Pembayaran tunai berhasil dicatat · dialog cetak dibuka otomatis.
+              </p>
+            )}
+          </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Tutup kuitansi">
             <X size={18} />
           </button>
@@ -62,11 +81,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         <div className="receipt-sheet" id="printable-receipt">
           <div className="receipt-banner">
             <div className="receipt-school">
-              <SchoolLogo logoDataUrl={settings.logoDataUrl} size={52} />
+              <SchoolLogo logoDataUrl={settings.logoDataUrl} size={54} />
               <div>
                 <div className="receipt-school-name">{settings.schoolName}</div>
                 <div className="receipt-school-meta">
-                  NPSN {settings.npsn} · Tahun Ajaran {settings.academicYear}
+                  Terakreditasi A · NPSN {settings.npsn} · Tahun Ajaran {settings.academicYear}
                 </div>
                 <div className="receipt-school-meta">{settings.address}</div>
               </div>

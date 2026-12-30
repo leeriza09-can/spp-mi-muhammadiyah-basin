@@ -16,6 +16,7 @@ import {
 import {
   AlertCircle,
   ArrowRight,
+  Banknote,
   Bell,
   Building2,
   CalendarClock,
@@ -88,6 +89,7 @@ import { SchoolLogo } from './components/SchoolLogo';
 import { ReceiptModal } from './components/ReceiptModal';
 import { PaymentModal } from './components/PaymentModal';
 import { CreateBillModal, FeeTypeModal, StudentModal } from './components/CrudModals';
+import { CashPaymentView } from './components/CashPaymentView';
 import { ParentPortalView } from './components/ParentPortalView';
 import { PrincipalView } from './components/PrincipalView';
 
@@ -123,6 +125,11 @@ export default function App() {
 
   // Modals & action feedback
   const [receiptPayment, setReceiptPayment] = useState<Payment | null>(null);
+  const [receiptAutoPrint, setReceiptAutoPrint] = useState<boolean>(false);
+  const openReceipt = useCallback((payment: Payment, autoPrint = false) => {
+    setReceiptAutoPrint(autoPrint);
+    setReceiptPayment(payment);
+  }, []);
   const [payModalState, setPayModalState] = useState<{
     bill: Bill;
     mode: 'parent' | 'tu';
@@ -498,6 +505,7 @@ export default function App() {
     referenceCode: string;
     note: string;
     autoVerify: boolean;
+    autoPrint?: boolean;
   }) => {
     setBusyAction(true);
     try {
@@ -568,11 +576,15 @@ export default function App() {
       setPayModalState(null);
 
       if (payload.autoVerify) {
+        const shouldAutoPrint =
+          payload.autoPrint !== undefined ? payload.autoPrint : payload.method === 'tunai';
         showToast(
-          `Pembayaran ${formatRupiah(payload.amount)} tercatat LUNAS. Kuitansi ${receiptNumber} siap dicetak.`,
+          shouldAutoPrint
+            ? `Pembayaran tunai ${formatRupiah(safeAmount)} LUNAS! Membuka cetak kuitansi ${receiptNumber}...`
+            : `Pembayaran ${formatRupiah(safeAmount)} tercatat LUNAS. Kuitansi ${receiptNumber} siap dicetak.`,
           'ok'
         );
-        setReceiptPayment({ id: payId, ...newPaymentData });
+        openReceipt({ id: payId, ...newPaymentData }, shouldAutoPrint);
       } else {
         showToast(
           `Bukti transfer dikirim ke antrean verifikasi TU. Kuitansi otomatis terbit setelah disetujui.`,
@@ -1125,6 +1137,18 @@ export default function App() {
 
           <button
             type="button"
+            className={`nav-item ${mainNav === 'cash_payment' ? 'active' : ''}`}
+            onClick={() => {
+              setMainNav('cash_payment');
+              setSidebarOpen(false);
+            }}
+          >
+            <Banknote size={18} />
+            <span>Pembayaran Tunai</span>
+          </button>
+
+          <button
+            type="button"
             className={`nav-item ${mainNav === 'students' ? 'active' : ''}`}
             onClick={() => {
               setMainNav('students');
@@ -1247,7 +1271,11 @@ export default function App() {
             <div className="role-switcher-pill" role="navigation" aria-label="Ganti tampilan peran">
               <button
                 type="button"
-                className={`role-pill-btn ${mainNav === 'billing' || mainNav === 'students' ? 'active' : ''}`}
+                className={`role-pill-btn ${
+                  mainNav === 'billing' || mainNav === 'cash_payment' || mainNav === 'students'
+                    ? 'active'
+                    : ''
+                }`}
                 onClick={() => setMainNav('billing')}
               >
                 Bendahara TU
@@ -1406,6 +1434,13 @@ export default function App() {
                   <h1>Tagihan &amp; pembayaran</h1>
                 </div>
                 <div className="header-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setMainNav('cash_payment')}
+                  >
+                    <Banknote size={16} /> Pembayaran Tunai
+                  </button>
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -2615,6 +2650,19 @@ export default function App() {
             </>
           )}
 
+          {/* VIEW 2B: LOKET PEMBAYARAN TUNAI */}
+          {mainNav === 'cash_payment' && (
+            <CashPaymentView
+              students={students}
+              bills={bills}
+              payments={payments}
+              settings={settings}
+              busy={busyAction}
+              onSubmitCashPayment={handleSubmitPayment}
+              onPrintReceipt={(payment, autoPrint = true) => openReceipt(payment, autoPrint)}
+            />
+          )}
+
           {/* VIEW 3: PORTAL ORANG TUA */}
           {mainNav === 'parent_portal' && (
             <ParentPortalView
@@ -2623,7 +2671,7 @@ export default function App() {
               payments={payments}
               settings={settings}
               onPayBill={(bill) => setPayModalState({ bill, mode: 'parent' })}
-              onViewReceipt={(payment) => setReceiptPayment(payment)}
+              onViewReceipt={(payment, autoPrint = false) => openReceipt(payment, autoPrint)}
             />
           )}
 
@@ -2650,8 +2698,8 @@ export default function App() {
             <div className="footer-badges">
               <span>Tagihan Bulanan Otomatis</span>
               <span>QRIS &amp; Virtual Account</span>
-              <span>Verifikasi Transfer &amp; Tunai TU</span>
-              <span>Kuitansi Otomatis</span>
+              <span>Loket Tunai &amp; Cetak Kuitansi Langsung</span>
+              <span>Portal Orang Tua (Nama &amp; NIS)</span>
               <span>Biaya Kegiatan &amp; Cicilan</span>
             </div>
           </footer>
@@ -2663,7 +2711,11 @@ export default function App() {
         <ReceiptModal
           payment={receiptPayment}
           settings={settings}
-          onClose={() => setReceiptPayment(null)}
+          autoPrint={receiptAutoPrint}
+          onClose={() => {
+            setReceiptPayment(null);
+            setReceiptAutoPrint(false);
+          }}
           onCopySuccess={(msg) => showToast(msg, 'ok')}
         />
       )}

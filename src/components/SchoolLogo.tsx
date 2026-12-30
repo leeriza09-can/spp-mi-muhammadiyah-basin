@@ -11,7 +11,7 @@ export const SchoolLogo: React.FC<SchoolLogoProps> = ({
   size = 44,
   className = '',
 }) => {
-  const src = logoDataUrl || '/logo-mim-basin.png';
+  const src = logoDataUrl || '/logo-mim-basin.png?v=2';
 
   return (
     <img

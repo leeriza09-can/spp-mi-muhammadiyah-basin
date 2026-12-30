@@ -2738,3 +2738,383 @@ button {
     print-color-adjust: exact;
   }
 }
+
+/* ======================== CASH PAYMENT COUNTER (LOKET TUNAI TU) ======================== */
+.cash-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.cash-office-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--indigo-600);
+  box-shadow: var(--shadow-xs);
+}
+
+.cash-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.cash-form-card {
+  padding: 24px;
+}
+
+.cash-form-card h2 {
+  margin: 0 0 3px;
+  font-size: 1.15rem;
+}
+
+.cash-all-paid {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--emerald-bg);
+  color: var(--emerald-600);
+  border: 1px solid rgba(5, 150, 105, 0.2);
+}
+
+.cash-all-paid strong {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.cash-all-paid span {
+  font-size: 0.78rem;
+  color: var(--ink-700);
+}
+
+.cash-bill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cash-bill-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-subtle);
+  background: #ffffff;
+  text-align: left;
+  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+}
+
+.cash-bill-option:hover {
+  border-color: rgba(79, 70, 229, 0.35);
+  background: #fafbff;
+}
+
+.cash-bill-option.active {
+  border-color: var(--indigo-500);
+  background: var(--grad-soft);
+  box-shadow: 0 4px 14px rgba(67, 56, 202, 0.12);
+}
+
+.cash-bill-option-left strong {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--ink-900);
+}
+
+.cash-bill-option-left span {
+  font-size: 0.76rem;
+  color: var(--ink-500);
+}
+
+.cash-bill-option-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cash-bill-option-right strong {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--indigo-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-checkout-box {
+  margin-top: 16px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cash-change-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.cash-change-strip span {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--ink-500);
+}
+
+.cash-change-strip strong {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--ink-900);
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cash-hero-mini {
+  border-radius: var(--radius-xl);
+  padding: 22px 24px;
+  background: var(--grad-primary);
+  color: #ffffff;
+  box-shadow: var(--shadow-hero);
+}
+
+.cash-hero-val {
+  font-size: 1.9rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0 6px;
+}
+
+.cash-hero-sub {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.cash-history-card {
+  padding: 20px;
+}
+
+.cash-history-card h3 {
+  margin: 0 0 2px;
+  font-size: 0.98rem;
+}
+
+.cash-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cash-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.cash-history-item strong {
+  font-size: 0.85rem;
+  color: var(--ink-900);
+}
+
+.cash-history-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cash-history-right strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--indigo-600);
+}
+
+/* ======================== PARENT PORTAL LOGIN (NAMA & NIS) ======================== */
+.portal-login-wrap {
+  max-width: 620px;
+  margin: 10px auto 0;
+}
+
+.portal-login-card {
+  overflow: hidden;
+}
+
+.portal-login-banner {
+  background: var(--grad-primary);
+  color: #ffffff;
+  padding: 26px 28px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.portal-login-logo {
+  width: 74px;
+  height: 74px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.portal-login-banner h2 {
+  margin: 4px 0 4px;
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+
+.portal-login-banner p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.portal-login-form {
+  padding: 24px 28px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.portal-demo-box {
+  margin: 0 28px 26px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--grad-soft);
+  border: 1px solid rgba(79, 70, 229, 0.16);
+}
+
+.portal-demo-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  color: var(--indigo-600);
+  margin-bottom: 10px;
+}
+
+.portal-demo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portal-demo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  text-align: left;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.portal-demo-item:hover {
+  border-color: var(--indigo-500);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-xs);
+}
+
+.portal-demo-item strong {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--ink-900);
+}
+
+.portal-demo-item span {
+  font-size: 0.74rem;
+  color: var(--ink-500);
+}
+
+.portal-demo-nis {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: var(--indigo-600);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.portal-hero-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.portal-exit-btn {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.portal-exit-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@media (max-width: 1024px) {
+  .cash-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .cash-change-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .portal-login-banner {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .portal-login-form,
+  .portal-demo-box {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .portal-demo-box {
+    margin-left: 18px;
+    margin-right: 18px;
+  }
+}
